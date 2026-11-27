@@ -37,6 +37,10 @@ void LedStatus_SetMode(led_mode_t mode, led_flow_t flow);
 /* 主循环上下文：SOC 0..10000 (0.01%)，valid=0 时保持最后一次有效颜色。 */
 void LedStatus_SetSoc(int32_t soc01, uint8_t valid);
 
+/* 主循环上下文：CAN 周期上报已建立。仅 DISCHARGE 流在 linked=1 时
+ * 从常亮改为每 2 s 熄灭 100 ms；其它流不受影响。 */
+void LedStatus_SetCanLinked(uint8_t linked);
+
 /* 250 Hz 中断上下文。 */
 void LedStatus_Tick(void);
 

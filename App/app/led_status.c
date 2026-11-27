@@ -14,6 +14,9 @@
 
 #define LED_BLINK_1HZ_TICKS 250u
 #define LED_BLINK_5HZ_TICKS 50u
+/* CAN 通信已建立：2 s 周期，最后 100 ms 熄灭（25 × 4 ms）。 */
+#define LED_COMM_PERIOD_TICKS 500u
+#define LED_COMM_OFF_TICKS    25u
 
 static struct
 {
@@ -22,10 +25,13 @@ static struct
     volatile uint32_t tick_count;
     volatile uint8_t phase_1hz;
     volatile uint8_t phase_5hz;
+    volatile uint8_t phase_2s;
+    volatile uint8_t can_linked;
     volatile uint8_t rgb_dirty;
     uint32_t rgb_send_count;
     uint8_t last_phase_1hz;
     uint8_t last_phase_5hz;
+    uint8_t last_phase_2s;
     uint8_t last_mode;
     uint8_t last_flow;
     uint8_t rgb_frame[WS2812_FRAME_BYTES];
@@ -74,10 +80,13 @@ void LedStatus_Init(void)
     s_led.tick_count = 0u;
     s_led.phase_1hz = 0u;
     s_led.phase_5hz = 0u;
+    s_led.phase_2s = 0u;
+    s_led.can_linked = 0u;
     s_led.rgb_dirty = 1u;
     s_led.rgb_send_count = 0u;
     s_led.last_phase_1hz = 0xFFu;
     s_led.last_phase_5hz = 0xFFu;
+    s_led.last_phase_2s = 0xFFu;
     s_led.last_mode = 0xFFu;
     s_led.last_flow = 0xFFu;
 
@@ -149,6 +158,25 @@ void LedStatus_SetSoc(int32_t soc01, uint8_t valid)
     s_led.rgb_dirty = 1u;
 }
 
+void LedStatus_SetCanLinked(uint8_t linked)
+{
+    linked = (linked != 0u) ? 1u : 0u;
+    if (s_led.can_linked == linked)
+    {
+        return;
+    }
+
+    s_led.can_linked = linked;
+    if (linked != 0u)
+    {
+        /* 先常亮约 1.9 s，再进入第一个 100 ms 熄灭窗口。 */
+        s_led.tick_count = 0u;
+        s_led.phase_2s = 0u;
+        s_led.last_phase_2s = 0u;
+    }
+    s_led.rgb_dirty = 1u;
+}
+
 void LedStatus_SetMode(led_mode_t mode, led_flow_t flow)
 {
     if (s_led.mode != mode)
@@ -156,9 +184,18 @@ void LedStatus_SetMode(led_mode_t mode, led_flow_t flow)
         s_led.tick_count = 0u;
         s_led.phase_1hz = 1u;
         s_led.phase_5hz = 1u;
+        s_led.phase_2s = 0u;
+        s_led.last_phase_2s = 0u;
     }
     if ((s_led.mode != mode) || (s_led.flow != flow))
     {
+        if ((flow == LED_FLOW_DISCHARGING) && (s_led.flow != flow))
+        {
+            /* 进入放电流时对齐 2 s 窗口，避免从任意相位开始。 */
+            s_led.tick_count = 0u;
+            s_led.phase_2s = 0u;
+            s_led.last_phase_2s = 0u;
+        }
         s_led.mode = mode;
         s_led.flow = flow;
         s_led.rgb_dirty = 1u;
@@ -205,6 +242,8 @@ void LedStatus_Tick(void)
                        (LED_BLINK_1HZ_TICKS / 2u)) ? 1u : 0u;
     s_led.phase_5hz = ((s_led.tick_count % LED_BLINK_5HZ_TICKS) <
                        (LED_BLINK_5HZ_TICKS / 2u)) ? 1u : 0u;
+    s_led.phase_2s = ((s_led.tick_count % LED_COMM_PERIOD_TICKS) >=
+                      (LED_COMM_PERIOD_TICKS - LED_COMM_OFF_TICKS)) ? 1u : 0u;
 
     LedStatus_DrivePins();
 
@@ -221,6 +260,16 @@ void LedStatus_Tick(void)
     {
         s_led.last_phase_5hz = s_led.phase_5hz;
         if (LedStatus_PhaseUsed() == 2u)
+        {
+            phase_changed = 1u;
+        }
+    }
+    if (s_led.phase_2s != s_led.last_phase_2s)
+    {
+        s_led.last_phase_2s = s_led.phase_2s;
+        if ((s_led.can_linked != 0u) &&
+            (s_led.mode == LED_MODE_NORM) &&
+            (s_led.flow == LED_FLOW_DISCHARGING))
         {
             phase_changed = 1u;
         }
@@ -282,7 +331,11 @@ void LedStatus_Flush(void)
             }
             break;
         case LED_FLOW_DISCHARGING:
-            if (s_led.soc_has_valid != 0u)
+            if ((s_led.can_linked != 0u) && (s_led.phase_2s != 0u))
+            {
+                /* CAN 周期上报已建立：每 2 s 快速熄灭 100 ms，r/g/b 保持 0。 */
+            }
+            else if (s_led.soc_has_valid != 0u)
             {
                 LedStatus_Gradient(46u, &r, &g);
             }

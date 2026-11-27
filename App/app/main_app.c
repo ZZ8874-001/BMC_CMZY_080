@@ -34,6 +34,7 @@
 #include "bsp/button.h"
 #include "bsp/buzzer.h"
 #include "bsp/ws2812_uart.h"
+#include "comm/app_can.h"
 #include "comm/app_log.h"
 #include "comm/app_telemetry.h"
 #include "detect/gesture.h"
@@ -236,6 +237,9 @@ static void App_UpdateLedMode(const soc_est_snapshot_t *soc_snap)
              (soc_snap->quality == SOC_EST_QUALITY_REAL)) ? 1u : 0u;
         LedStatus_SetSoc(soc_snap->soc01, soc_display_valid);
     }
+
+    /* 0x01 建立周期上报后，DISCHARGE 常亮改为每 2 s 快灭一次。 */
+    LedStatus_SetCanLinked(App_Can_IsLinked());
 
     if (StateMachine_GetState() == SM_STATE_FAULT)
     {
@@ -910,6 +914,7 @@ static void App_DiagTask(uint32_t now_ms)
                    (unsigned)BQ_GetState(),
                    (unsigned)s_app.auto_lp_block,
                    (unsigned long)App_GetUptimeSeconds());
+    App_Can_LogDiag();
 
     App_Log_Printf("[BQ] pre=%02X/%02X ss=%02X bal=%02X/%02X post=%02X/%02X "
                    "ss=%02X off=%02X/%02X rst=%lu a=%u r=%u f=%u\r\n",
@@ -1195,6 +1200,8 @@ void App_Init(void)
     Protection_Init();
     CalStream_Init();
     App_Telemetry_Init();
+    /* CAN 在 80 MHz/PB0 5 V 之后初始化；App 内部重写 500 kbit/s 时序。 */
+    App_Can_Init();
 
     (void)HAL_COMP_Start(&hcomp2);
 
@@ -1330,6 +1337,9 @@ void App_Loop(void)
     ChargePolicy_Task(now_ms, s_app.comparator_charging, &policy_in);
     Protection_Service(now_ms, &bq_snap);
     App_ProtectionEventTask();
+
+    /* CAN 协议层：使用本轮 BQ/SOC/保护/策略结果；先于灯效更新链路标志。 */
+    App_Can_Task(now_ms, &bq_snap, &soc_snap);
 
     CalStream_Task(now_ms, App_GetUptimeSeconds(), &bq_snap);
     App_UpdateLedMode(&soc_snap);

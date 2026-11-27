@@ -89,7 +89,7 @@
 - 固件分层架构、启动与调度、BQ 驱动、保护、充电策略、低功耗、SOC/SOH、人机接口、通信与存储；
 - 面向用户的充放电操作、休眠唤醒、灯效/蜂鸣含义与异常处置、维护与安全注意事项。
 
-不包含：上位机软件、生产测试工装、CAN 协议栈（当前未实现）、SOC/SOH 算法库的数学推导（见 `li-ion-soc-soh-toolkit/` 上游文档）。
+不包含：上位机软件、生产测试工装、其它节点 CAN 协议栈（BMC 电池节点见 15.4）、SOC/SOH 算法库的数学推导（见 `li-ion-soc-soh-toolkit/` 上游文档）。
 
 ## 0.2 单位与符号约定
 
@@ -166,8 +166,8 @@ BMC_CMZY_080 是一款面向 3 串三元锂（NMC）电池组的**智能电池�
 | 存储监测周期 | 30 min | `APP_BB_PERIOD_MS=1800000` |
 | 自动休眠 | 空闲 10 s | `APP_IDLE_LP_MS=10000` |
 | 日志串口 | 115200 8N1 | USART1，PB6/PB7 |
-| CAN | 约 833 kbit/s（已配置，未启用） | CAN1，PA11/PA12 |
-| 固件尺寸 | text 87640 B / data 168 B / bss 8200 B | `_image_end=0x08015700`（2026-11-14 构建） |
+| CAN | 500 kbit/s（App 已启用，0x351/0x370–0x372） | CAN1，PA11/PA12 |
+| 固件尺寸 | text 91992 B / data 168 B / bss 8336 B | `_image_end=0x08016800`（2026-11-25 构建） |
 | 应用 Flash 限制 | 96 KB | `0x08000000–0x08017FFF` |
 | 记录保留 | 黑匣子 1020 条 ≈ 21 天 | 30 min/条 |
 
@@ -193,7 +193,7 @@ BMC_CMZY_080 是一款面向 3 串三元锂（NMC）电池组的**智能电池�
 | 黑匣子 | `black_box.c` | 24 B 环形记录，事件码 |
 | 跨掉电状态 | `state_store.c` | 48 B 记录，双页 |
 | SOC/SOH NVM | `bms_nvm_port.c` | 132 B → 136 B，双槽 |
-| CAN | `MX_CAN1_Init` | 硬件初始化，App 未使用 |
+| CAN | `app_can.c` | 500 kbit/s 从节点，0x351/0x370/0x371/0x372 |
 
 ## 1.4 版本与分支说明
 
@@ -256,7 +256,7 @@ flowchart LR
 
     LOAD["外部负载 / 充电器<br/>XT60 PACK"]
     UART["USART1<br/>115200 日志/遥测"]
-    CAN["CAN / TJA1044<br/>(预留)"]
+    CAN["CAN / TJA1044<br/>(电池节点)"]
 
     C1 --> ADC
     C2 --> ADC
@@ -360,7 +360,7 @@ flowchart LR
 | 接口 | 连接器/引脚 | 参数 | 用途 |
 | --- | --- | --- | --- |
 | USART1 | U18（4-pin：+5 V/GND/RX/TX），PB6 TX / PB7 RX | 115200 8N1，22 Ω + 100 pF EMC | 文本日志、1 Hz 遥测、CAL CSV |
-| CAN | CN6（2-pin），PA11 RX / PA12 TX，TJA1044 | 约 833 kbit/s，正常模式 | L0 未实现；硬件预留 |
+| CAN | CN6（2-pin），PA11 RX / PA12 TX，TJA1044 | 500 kbit/s，正常模式 | 电池节点从站，0x351/0x370–0x372 |
 | SWD | CN5（4-pin），PA13 SWDIO / PA14 SWCLK | J-Link/Ozone，4 MHz | 烧录、调试、Ozone 变量观察 |
 | 唤醒按键 | SW1（B3F-3152），PB5 | 外部上拉，下降沿 EXTI5 | 用户操作与 LP 唤醒 |
 | NTC | CN3（2-pin），BQ TS1 | MF52 10 kΩ/B3950 | 温度采集与保护门控 |
@@ -560,7 +560,7 @@ V0.80 板已完成飞线：R29/C6 从 VC3 移到 VC5，VC2/VC3/VC4 一起接到 
 | RTC | PC14/PC15 | LSI（默认）或 LSE；异步 127/同步 255 | 绝对时间参考 |
 | IWDG | 内部 | 启动护栏 /256、NORM /64、LP 动态 | 复位源 |
 | PVD | 内部 | Level 5（约 2.8 V），NVIC prio 4 | 欠压监测 |
-| CAN1 | PA11 RX / PA12 TX，AF9 | 约 833 kbit/s | 预留，未使用 |
+| CAN1 | PA11 RX / PA12 TX，AF9 | 500 kbit/s，87.5% | 电池节点从站（`app_can.c`） |
 | DAC1 | 内部 CH1 | 未启动 | 不参与 COMP2 |
 | SWD | PA13/PA14 | 4 MHz | 烧录/调试 |
 
@@ -792,7 +792,7 @@ V(SC_BTTN) − V(SC_PACK) = 0.2661 × [V(BTT_N) − V(PACK_N_0V)]
 
 | 接口 | 器件/连接 | 关键指标 | 当前状态 |
 | --- | --- | --- | --- |
-| CAN | TJA1044GTK/3Z，HVSON-8 | CAN FD 最高 5 Mbit/s；VCC 4.75–5.25 V；VIO 3.3 V；STB 接 GND | 硬件初始化，App 未使用；板上无 120 Ω 终端 |
+| CAN | TJA1044GTK/3Z，HVSON-8 | CAN FD 最高 5 Mbit/s；VCC 4.75–5.25 V；VIO 3.3 V；STB 接 GND | 500 kbit/s 电池节点从站；板上无 120 Ω 终端 |
 | USART1 | U18 4-pin，PB6/PB7 | 115200 8N1，22 Ω + 100 pF EMC | 日志/遥测/CAL |
 | SWD | CN5，PA13/PA14 | J-Link/Ozone，4 MHz | 烧录/调试 |
 | 唤醒 | SW1，PB5 | 外部上拉，下降沿 EXTI5 | 用户操作/LP 唤醒 |
@@ -815,7 +815,7 @@ V(SC_BTTN) − V(SC_PACK) = 0.2661 × [V(BTT_N) − V(PACK_N_0V)]
 | 分流 | 3 mΩ ×2 并联 | 功率电阻 | 1.5 mΩ；30 A 时 1.35 W | 电流检测 | 原理图 R2/R26 |
 | 5 V 转换 | LMR54410 | SOT-23 | 4–36 V 输入；1 A；1.1 MHz | VBAT→5 V | TI 数据手册 |
 | 3.3 V 转换 | HT7533 | SOT-23/SOT-89 | 3.3 V；100 mA（常见规格，按具体型号核对）；低静态电流 | VBAT→3.3 V | 厂商数据手册 |
-| CAN 收发器 | TJA1044GTK/3Z | HVSON-8 | CAN FD 5 Mbit/s；5 V VCC；3.3 V VIO | CAN 预留 | NXP 数据手册 |
+| CAN 收发器 | TJA1044GTK/3Z | HVSON-8 | CAN FD 5 Mbit/s；5 V VCC；3.3 V VIO | CAN 电池节点 | NXP 数据手册 |
 | RGB LED | GL5050RGB01H-T | 5050 | 4.5–5.5 V；800 kbit/s；VIH ≥3.1 V | SOC/状态颜色 | 厂商规格书 |
 | NTC | MF52 10 kΩ/B3950 | 插件 | −40…+125 °C（常用） | 温度采集 | 需按实际批次核对 |
 | 蜂鸣器 | 5 V 蜂鸣器 | 插件 | 2–5 kHz 驱动 | 提示音 | 原理图 |
@@ -1916,9 +1916,12 @@ D,V_mV,I_mA,T_0p1C,SOC_0p01,SOH_0p01,Q_mAh,R0_mohm\r\n
 
 ## 15.4 CAN
 
-- `MX_CAN1_Init` 已配置：Prescaler 16、BS1 4 TQ、BS2 1 TQ，约 833 kbit/s，采样点 83.3%。
-- 自动重传/自动 bus-off 关闭；无 NVIC、无 App 代码。
-- 硬件：TJA1044，5 V VCC（需 PB0），3.3 V VIO，STB 接地；无板载 120 Ω。
+- CubeMX 在 HSI16 下生成 CAN1 初始化（Prescaler 10、BS1 13 TQ、BS2 2 TQ，16 MHz 下 100 kbit/s）；`App_Init()` 在 `PowerMode_Init()` 切到 80 MHz 后由 `App_Can_Init()` 重写同一组 Init 字段，得到 **500 kbit/s、87.5% 采样点**。不要在 .ioc 中把标称波特率改成 500 k：CubeMX 会按 16 MHz 重新分频，80 MHz 下会变成 2.5 Mbit/s。
+- `App/comm/app_can.c`：标准 11 位 ID，数据帧；0x351 故障（DLC=1）、0x370 上报控制（DLC=1）、0x371 电池数据（DLC=8）、0x372 预留控制（DLC=4）。RX 过滤器只收 0x370/0x372；ISR 只入 4 项小环，协议/发送在主循环。
+- 自动 bus-off（ABOM）开启；自动重传关闭（NART），无主控时不长期占用邮箱。CAN 错误只进 `s_can` 计数，不映射为电池故障位。
+- 0x01 开启 10 Hz 0x371，保持到显式 0x00；高优先级 0x351 与使能无关，变化立即发、非 0 每 100 ms 重发、恢复发 0。
+- 调试变量：`s_can`（主循环状态/ISR 计数/4 项 RX 环/`last_error_code`/`last_esr`/`esr_history[8]`）、`CAN1->ESR/TSR/RF0R/BTR/MCR`、`s_led.can_linked/phase_2s`；`s_can.last_esr` 在 `CAN1_SCE_IRQHandler()` 入口、HAL 清 LEC 前抓取（TEC=bit23:16、REC=bit31:24、LEC=bit6:4、BOFF/EPVF/EWGF），10 s `[CAN] esr=...` 行直接输出；逐位错误码及 0x23 等组合的判读见 `DOCS/总体通信协议.md` 第 10.6 节。
+- 硬件：TJA1044，5 V VCC（需 PB0），3.3 V VIO，STB 接地；无板载 120 Ω。LP 时 PB0 断电、CAN DeInit，节点离线。
 
 ## 15.5 黑匣子
 

@@ -47,7 +47,7 @@ MCU：**STM32L432KBU6**，UFQFPN32 + 裸露焊盘（EP，原理图 pin 33）。
 | 18 | PA8 | `GPXTI8` / `BQ_ALT_EXTI8` | `BQ_ALT` | BQ76920 `ALERT`（pin 20） | 输入，CubeMX 生成为 **EXTI 事件模式、上升沿**（`GPIO_MODE_EVT_RISING`）：不产生中断、没有 EXTI 挂起位，**不能唤醒 WFI/STOP1**。每次轻量 LP boot 在 BQ prepare 清掉 CC_READY/XREADY 后按电平检查；为高则完整唤醒并归因为 BQ ALERT，最坏延迟一个 IWDG 周期。ALERT 为高有效输出（带弱下拉），是 SYS_STAT 所有位的 OR；对应状态位写 1 清除后 ALERT 才撤销 |
 | 19 | PA9 | `I2C1_SCL` / `BQ_IIC1_SCL` | `BQ_SCL` | RN4 22 Ω → BQ76920 SCL（pin 5） | AF4 开漏；固件在 `HAL_I2C_Init` **之前**写 `hi2c1.Init.Timing=0x1424A4FF`（PRESC 1 / SCLDEL 2 / SDADEL 4 / SCLH 164 / SCLL 255 → **95 kHz**，tHIGH=4.125 µs）；HAL 会清掉保留位，硬件 TIMINGR 读回 `0x1024A4FF` 属正常。IOC 生成的 ~103.6 kHz / tHIGH 3.93 µs 不满足 BQ 的 tHIGH≥4.0 µs。MSP 为 `GPIO_PULLUP`（内部上拉约 40 kΩ），**外部 I2C 上拉已确认存在**（见第 6 节）。I2C1_TX 用 DMA1_Ch6（生成句柄 `hdma_i2c1_tx`） |
 | 20 | PA10 | `I2C1_SDA` / `BQ_IIC1_SDA` | `BQ_SDA` | RN4 22 Ω → BQ76920 SDA（pin 4） | AF4 开漏；同上。I2C1_RX 用生成的 **DMA1_Ch7**（`hdma_i2c1_rx`，Req3）；全部 DMA 只用 DMA1 |
-| 21 | PA11 | `CAN1_RX` | `CAN1_RX` | RN4 22 Ω → TJA1044 RXD（pin 4） | AF9；约 833 kbit/s（Prescaler 16、BS1=4TQ、BS2=1TQ，采样点 5/6） |
+| 21 | PA11 | `CAN1_RX` | `CAN1_RX` | RN4 22 Ω → TJA1044 RXD（pin 4） | AF9；500 kbit/s（App 在 80 MHz 下 Prescaler 10、BS1=13TQ、BS2=2TQ，采样点 87.5%；CubeMX 16 MHz 下同组参数为 100 kbit/s 中间态） |
 | 22 | PA12 | `CAN1_TX` | `CAN1_TX` | RN4 22 Ω → TJA1044 TXD（pin 1） | AF9；TJA1044 VIO=3.3 V、VCC=5 V（需 PB0 高）、STB 接 GND（正常模式） |
 | 23 | PA13 | `SYS_JTMS-SWDIO` | `SWDIO` | CN5 `TC-225-4PWT` SWD 口 | SWDIO；调试/下载，勿复用 |
 | 24 | PA14 | `SYS_JTCK-SWCLK` | `SWCLK` | CN5 SWD 口 | SWCLK |
