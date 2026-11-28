@@ -48,7 +48,7 @@
 | EXTI PB5（WAKE 按键） | `.ioc` 为 `GPIO_Input` + 内部上拉；EXTI5 由 `Button_WakeInit()` 在轻量 boot 配置（下降沿，prio0） | 4 ms 轮询 | **生产唤醒源 EXTI5**：ISR 只置标志，LP 路径写 `WAKE` 令牌并软件复位；SMBA 测试由宏启用并保留 EXTI5 回退 |
 | GPIO PA1 | 低（OSC1 + PACK_SC） | 低 | 高（OSC1 tri-state、PACK_SC 关），仅充电检查窗口短暂拉低 |
 | GPIO PB0 | 低（5 V 关） | 高（5 V 开） | 低（5 V 关） |
-| GPIO PB1 | 低；App 做 2 ms 高脉冲再回低 | 低（BQ 已 boot；高会短路 NTC） | 低 |
+| GPIO PB1 | 低；BQ 不 ACK 时 App 做 10 ms 高脉冲再回低（V0.82：D11 抬高 TS1 退出 SHIP） | 低（测温态：Q4 导通，TS1 由内部 10 kΩ + NTC 分压） | **高**（STOP1 期间 Q4 关断、切断 NTC 偏置；嗅探/30 min 监测时低，唤醒复位后回低） |
 | GPIO PB3/PB4 | 低（LED 灭） | 状态灯效（NORM PB4 常亮） | PB3 灭；PB4 每次轻量 boot 打 `LP_HEARTBEAT_MS=10 ms` 高脉冲作为存活心跳，其余时间灭 |
 | GPIO PA7 | AF1 占位 | AF1 PWM | 轻量 boot 不初始化；5 V 关 |
 | BQ7692003PWR | SHIP；App boot 脉冲 + 配置 | NORMAL：`SYS_CTRL1=0x18`、`SYS_CTRL2=0x40|FET`、保护配置/回读、300 ms SETTLE、500 ms 轮询；严格部分异常有条件放电时继续 ADC/CC 读取、输出关后间隔至少 10 s 才可 ADC off 800 ms 重启 | LP 会话：`SYS_CTRL1=0x00`、`SYS_CTRL2=0x00`（ADC/TEMP/CC/双 FET 全关）；30 min 标记临时开 ADC/TEMP/CC 做两批实测，不改 FET，结束后关回 |
@@ -78,7 +78,7 @@
 | 6    | 降级检查                                  | 时钟切换失败 → PB0 保持低、**直接 return**：只跑降级循环（PB3 以 250 ms 相位翻转 ≈2 Hz 闪烁），通信/BQ/tick 全部不启动                                                                                                                                             |
 | 7    | PB0 = 1 + `HAL_Delay(20)`                 | 5 V 软启动余量（CAN 收发器/RGB/蜂鸣器/U18 +5 V）                                                                                                                                                                                                                     |
 | 8    | `App_Log_Init()` + `[BOOT]` 日志          | USART1 覆写 115200、DMA1_Ch4、NVIC prio4；打印 HW/SW 版本和复位原因                                                                                                                                                                                                  |
-| 9    | `BQ_Init()`                               | I2C1 95 kHz（`Init.Timing` 在 `HAL_I2C_Init` 前写入）+ DMA 重链（TX DMA1_Ch6 / RX DMA1_Ch7）+ NVIC prio3；**PB1 高脉冲 ≥2 ms**（强制退出 SHIP）→ 等 20 ms → 配置脚本（CC_CFG=0x19 写/读回、ADCGAIN1/2/ADCOFFSET 读、SYS_CTRL1=0x18、清 SYS_STAT、SYS_CTRL2=0x40）→ 保护配置（PROTECT1/2/3、OV_TRIP/UV_TRIP 写后逐项回读，失败重试配置） |
+| 9    | `BQ_Init()`                               | I2C1 95 kHz（`Init.Timing` 在 `HAL_I2C_Init` 前写入）+ DMA 重链（TX DMA1_Ch6 / RX DMA1_Ch7）+ NVIC prio3；**PB1 高脉冲 10 ms**（`BQ_BOOT_PULSE_MS`，V0.82：D11 把 TS1 抬过 VBOOT 退出 SHIP；手册只保证 >2 ms）→ 回低 → 等 20 ms → 配置脚本（CC_CFG=0x19 写/读回、ADCGAIN1/2/ADCOFFSET 读、SYS_CTRL1=0x18、清 SYS_STAT、SYS_CTRL2=0x40）→ 保护配置（PROTECT1/2/3、OV_TRIP/UV_TRIP 写后逐项回读，失败重试配置） |
 | 10   | `Ws2812_Init()`                           | USART2 时钟/波特率重配（USART2SEL=PCLK1、BaudRate=3809523、UE=0 写 BRR=21=3.8095 MBd）+ TXINV/推挽/清半双工；RGB 帧中断发送，USART2 IRQ prio1，不使用 DMA                                                                                                            |
 | 11   | `LedStatus_Init()`                        | BOOT 灯效；PB3/PB4 先灭                                                                                                                                                                                                                                              |
 | 12   | `Buzzer_Init()`                           | PA7 配 AF1，PWMN 停止 + MOE 关（静默布防）                                                                                                                                                                                                                           |

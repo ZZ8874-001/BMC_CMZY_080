@@ -35,7 +35,7 @@ extern DMA_HandleTypeDef hdma_log_usart1_tx;/* DMA1_Ch4，USART1_TX */
 
 /* ==================== 发布版本 ==================== */
 /* 与 Git tag vX.Y.Z+hwA.BC 对应；启动日志会打印这两个字符串。 */
-#define APP_HW_VERSION_STR      "0.80"
+#define APP_HW_VERSION_STR      "0.82"
 #define APP_FW_VERSION_STR      "0.0.11"
 
 /* ==================== 调度周期 ==================== */

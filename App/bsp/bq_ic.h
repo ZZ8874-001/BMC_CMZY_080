@@ -64,7 +64,7 @@
 typedef enum
 {
     BQ_ST_RESET = 0,    /* 未初始化 */
-    BQ_ST_BOOT_PULSE,   /* PB1 高脉冲中（TS1 boot） */
+    BQ_ST_BOOT_PULSE,   /* PB1 高脉冲中（V0.82：D11 抬高 TS1 触发 SHIP→NORMAL） */
     BQ_ST_BOOT_WAIT,    /* 等待 tBOOTREADY */
     BQ_ST_CONFIG,       /* CC_CFG/增益/控制字初始化序列 */
     BQ_ST_RUN,          /* 正常轮询 */
@@ -261,6 +261,14 @@ typedef struct
 void BQ_Init(void);
 void BQ_ReInitAfterLp(void);
 void BQ_DeInitForLp(void);
+
+/* BQ_BOOT/PB1（V0.82 SC_TEMP&BOOT 拓扑）：
+ *   high = PB1 高：D11 把 TS1 抬到 >VBOOT（SHIP→NORMAL 上升沿），同时 Q4 关断，
+ *          NTC 支路断开、无偏置电流（仅用于 SHIP 退出脉冲和 STOP1 睡眠）；
+ *   low  = PB1 低：D11 反偏隔离，Q4 自偏置导通，TS1 靠内部 10 kΩ + NTC 测温。
+ * 不变量：任何 BQ ADC/TEMP 测量（NORM RUN、30 min LP 监测）之前必须为低，
+ * 否则 TS1≈3.3 V 会被换算成约 -19°C 并触发 4°C 低温禁充禁放。 */
+void BQ_SetBootPin(uint8_t high);
 
 /* M1 基础 API：FET mask 位定义 bit0=CHG、bit1=DSG。
  * Request 只更新影子；Apply 必须在主循环、BQ_IsIdle() 且 RUN 状态调用。 */

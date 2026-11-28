@@ -7,8 +7,8 @@
  *   - 输入使用 BQ 参考节（正常三节最低值；VC5/BAT 异常时仅 VC2）
  *     和 BQ CC 电流；
  *   - 只在 BQ 快照时间戳变化时喂一帧（约 500 ms）；
- *   - TS1 温度按 MF52（10 kΩ，B=3950）+ 10 kΩ 上拉到 5 V 换算；
- *     实际上拉不同时修改 SOC_EST_TS1_PULL_MV/OHM 和 NTC 表；
+ *   - TS1 温度按 MF52（10 kΩ，B=3950）+ BQ 内部 10 kΩ 上拉到 3.3 V 换算
+ *     （V0.82 已取消外部上拉）；换板时同步修改 SOC_EST_TS1_PULL_* 和 NTC 表；
  *   - SOC_EST_CAL_VALID=1 允许 SOC/SOH 参与 3.1 V 低电判断和显示；
  *     OCV/tau 仍有占位成分，2.8 V 电压硬保护仍是独立兜底。
  ******************************************************************************
@@ -25,9 +25,10 @@
  * 仍是独立兜底，不能仅凭 SOC 关闭/开放放电。 */
 #define SOC_EST_CAL_VALID            1u
 
-/* TS1 NTC：MF52（10 kΩ @25°C，B=3950），10 kΩ 上拉到 5 V。
- * 若实际改成 3.3 V/VC1 或不同上拉，只改这两个值和 NTC 表。 */
-#define SOC_EST_TS1_PULL_MV          5000u
+/* TS1 NTC：MF52（10 kΩ @25°C，B=3950）+ BQ 内部 10 kΩ 上拉到 3.3 V。
+ * V0.82 板 SC_TEMP&BOOT 已去掉外部 5 V 上拉，TS1 只靠内部上拉：25°C 节点
+ * 约 1.65 V、ts1_raw 约 4300。PB1(BQ_BOOT) 拉高时 Q4 关断，不能测温。 */
+#define SOC_EST_TS1_PULL_MV          3300u
 #define SOC_EST_TS1_PULL_OHM         10000u
 
 /* 库约定放电为正；符号统一由 board.h 的 BQ_CC_DISCHARGE_SIGN 决定，

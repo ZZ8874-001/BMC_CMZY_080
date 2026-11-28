@@ -10,7 +10,8 @@
  *     → SOH_Update(ref_mv, current_ma, temp)
  *
  * 参考节正常为三节最低值；VC5/BAT 异常时由 BQ 层改为实测 VC2。TS1 温度：
- * MF52（10 kΩ @25°C，B=3950）经 10 kΩ 上拉到 5 V，按 R-T 表线性插值。
+ * MF52（10 kΩ @25°C，B=3950）经 BQ 内部 10 kΩ 上拉到 3.3 V（V0.82 无外部
+ * 上拉），按 R-T 表线性插值。
  * SOC_EST_CAL_VALID=1 允许 SOC/SOH 参与 3.1 V 低电判断和显示；2.8 V 电压
  * 硬保护仍是独立兜底。
  ******************************************************************************
@@ -137,7 +138,7 @@ static uint8_t SocEst_Ts1ToDeciC(const bq_snapshot_t *snap, int16_t *temp_dc)
         return 0u;
     }
 
-    /* 外部/内部上拉近似为 SOC_EST_TS1_PULL_OHM，得到 NTC 电阻。 */
+    /* BQ 内部上拉（TEMP_SEL=1，V0.82）近似为 SOC_EST_TS1_PULL_OHM，得到 NTC 电阻。 */
     denom = (uint32_t)SOC_EST_TS1_PULL_MV - (uint32_t)mv;
     if (denom == 0u)
     {
@@ -281,8 +282,9 @@ void SocEst_OnSnapshot(const bq_snapshot_t *snap, uint32_t now_ms)
     {
         temp_dc = 250;      /* 温度无效时 SOC 仍按 25°C 占位，SOH 不学习 */
     }
-    /* 板级合理温度窗：-40..100°C。超出（典型是 TS1 开路被 5 V 上拉、
-     * 或 NTC 短路）判无效，避免把异常 NTC 读数当成真实温度。 */
+    /* 板级合理温度窗：-40..100°C。超出（典型是 TS1 开路被内部上拉拉到
+     * 3.3 V、PB1 高时 Q4 关断、或 NTC 短路）判无效，避免把异常读数当成
+     * 真实温度。 */
     if ((temp_dc < -400) || (temp_dc > 1000))
     {
         temp_ok = 0u;

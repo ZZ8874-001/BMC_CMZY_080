@@ -3,7 +3,8 @@
 依据（均为本仓库 `DOCS/` 和 `Core/` 内文件，未做猜测）：
 
 - `BMC_CMZY_080.ioc`（STM32CubeMX 6.18.1，STM32Cube FW_L4 V1.18.2）
-- `DOCS/SCH_SCHEM_BTT_CTRL_081_2026-10-30.pdf`（4 页原理图，BTT_CTRL_081 / SHOOT_cmzy，V0.80，2026-10-30）
+- `DOCS/SCH_SCHEM_BTT_CTRL_82_2026-11-27.pdf`（4 页原理图，BTT_CTRL_82 / SHOOT_cmzy，V0.82，2026-11-27，**当前板**）
+- `DOCS/SCH_SCHEM_BTT_CTRL_081_2026-10-30.pdf`（4 页原理图，BTT_CTRL_081 / SHOOT_cmzy，V0.80，2026-10-30，历史）
 - `DOCS/32L432.pdf`（DS11451 Rev 4，STM32L432KB，UFQFPN32）
 - `DOCS/bq769X0.pdf`（BQ76920/30/40，SLUSBK2I，2022-03 修订）
 - `Core/Src/main.c`、`Core/Src/stm32l4xx_hal_msp.c`、`Core/Inc/main.h`
@@ -41,7 +42,7 @@ MCU：**STM32L432KBU6**，UFQFPN32 + 裸露焊盘（EP，原理图 pin 33）。
 | 12 | PA6 | — | — | 未连接（原理图打 X） | — |
 | 13 | PA7 | `TIM1_CH1N` / `BUZ_TIM1_CH1` | `BUZ_TIM1_CH1` | Q8 AO3400A 栅极 → BUZZER1（4 kHz、5 V）；D16 续流 | AF1 TIM1 互补通道 CH1N。IOC 的 PSC=0 / ARR=65535 只是占位；`buzzer.c` 按音调表改 ARR（2.0/2.5/3.0/4.0/5.0 kHz）、CCR=ARR/2，用 `HAL_TIMEx_PWMN_Start()` + MOE 启停；LP 前停 PWM 并把 PA7 拉低 |
 | 14 | PB0 | `GPIO_Output` / `SUP_5V_EN` | `SUP_5V_EN` | U21 LMR54410 的 EN（pin 4） | 推挽输出，`MX_GPIO_Init` 后为低。低 = 5 V 关；高 = 5 V 开。5 V 负载：TJA1044 VCC、U20 RGB、蜂鸣器、U18 的 +5 V |
-| 15 | PB1 | `GPIO_Output` / `BQ_BOOT` | `BQ_BOOT` | Q4 AO3400A 栅极；漏极 = TS1(`TSEXT_H`)，源极 = REF_GND；R10 100 kΩ 下拉 | 推挽输出，`MX_GPIO_Init` 后为低。高 = 把 TS1 拉低；低 = 释放 TS1，靠**外部上拉**越过 BQ 的 boot 门限（V0.80 板上必须外加 TS1 上拉）。BQ 上电后处于 SHIP 模式 |
+| 15 | PB1 | `GPIO_Output` / `BQ_BOOT` | `BQ_BOOT` | **V0.82**：Q4 AO3401A **P-MOS** 栅极（源极 = TS1 `TSEXT_H`，漏极 → R8 10 Ω → CN3 → NTC → R9 10 Ω → GND）+ D11 B5819WS（阳极 `BQ_BOOT`，阴极 `TSEXT_H`）；V0.80 的 AO3400A N-MOS、R10 100 kΩ 下拉、外部 TS1 上拉均已取消 | 推挽输出，`MX_GPIO_Init` 后为低。高 = D11 把 TS1 抬到约 3.0–3.3 V（SHIP→NORMAL 上升沿），同时 Q4 关断 → NTC 无偏置电流；低 = D11 隔离，Q4 自偏置导通 → TS1 内部 10 kΩ + NTC 测温。高电平只用于 boot 脉冲（10 ms）和 STOP1 睡眠，ADC/TEMP 使能前必须为低 |
 | 16 | VSS | — | `REF_GND` | 数字地 | 与 EP(33)、BQ VSS 同网络 |
 | 17 | VDD | — | `SUP_3V3D` | 3.3 V 数字电源 | 同 pin 1 |
 | 18 | PA8 | `GPXTI8` / `BQ_ALT_EXTI8` | `BQ_ALT` | BQ76920 `ALERT`（pin 20） | 输入，CubeMX 生成为 **EXTI 事件模式、上升沿**（`GPIO_MODE_EVT_RISING`）：不产生中断、没有 EXTI 挂起位，**不能唤醒 WFI/STOP1**。每次轻量 LP boot 在 BQ prepare 清掉 CC_READY/XREADY 后按电平检查；为高则完整唤醒并归因为 BQ ALERT，最坏延迟一个 IWDG 周期。ALERT 为高有效输出（带弱下拉），是 SYS_STAT 所有位的 OR；对应状态位写 1 清除后 ALERT 才撤销 |
@@ -160,7 +161,7 @@ V(SC_BTTN) − V(SC_PACK) = 0.266 × [ V(BTT_N) − V(PACK_N_0V) ]
 器件变体（数据手册 Device Comparison Table）：
 
 - **BQ7692003PWR：3–5 节，I2C 7 位地址 0x08（HAL 用 0x10），LDO = 3.3 V，CRC = Yes。**
-- **V0.80 已按 3S 飞线完成**：CELL3 使用 VC5–VC4，VC4/VC3/VC2 短接到第 2 节正端。软件固定读 VC1/VC2/VC5，不再保留 4S/VC3 兼容分支。
+- **V0.82 已把 3S 连接固化到 PCB**（与 V0.80 飞线结果相同）：VC0=0 V、VC1=4 V、VC2=VC3=VC4=8 V（短接）、VC5=12 V，CELL3 使用 VC5–VC4。软件固定读 VC1/VC2/VC5，`BQ_REG_CELL3=BQ_REG_VC5` 不变。
 - CRC 使能意味着 I2C 读写每个字节后要跟 CRC-8；不能按普通无 CRC 器件访问。
 
 ### 3S 接法（BQ76920 Table 9-2，飞线后）
@@ -189,7 +190,7 @@ BQ76920 **没有充电过流硬件保护，也没有可编程温度/die 保护�
 
 软件低压分级（2026-11-12）：参考节 `<2.8 V` 立即只关 DSG、允许 CHG，`>=3.0 V` 连续 2 帧恢复；BQ UV-only 也允许 CHG 恢复。参考节<3.1 V 或 SOC<10% 连续 2 帧进入低电充电状态，默认 CHG-only 且不要求先见充电器；低电状态内 >200 mA/2 帧且≥2.8 V 才开 DSG，<120 mA 或电流无效立即关闭，2.8 V 以下绝不开放 DSG；3.1 V+SOC≥10%/2 帧退出。正常参考节为三节最低值；`log_cell3_valid==0 || log_pack_valid==0` 时保护/SOC/遥测只使用实测 VC2。MCU 复位不恢复旧 CUTOFF_LATCH；低电状态无充电器可自动 LP、按钮唤醒红灯 5 Hz。充满只是 4.15 V/98% + −20..75 mA/30 s 的白灯提示，不关 CHG；BQ OV 仍是最终硬件保护。
 
-TS1 上拉模型：BQ 在 `TEMP_SEL=1` 时内部有 10 kΩ 到约 3.3 V；若板上另有外部 10 kΩ 到 5 V，两者并联。25 °C（NTC=10 kΩ）节点电压：仅内部≈1.65 V、仅外部≈2.50 V、两者≈2.77 V。`SOC_EST_TS1_PULL_MV/OHM` 按实测等效为 `3300/10000`、`5000/10000` 或 `4150/5000`（戴维南）。当前 `PROT_TEMP_ENABLE=1`，4.0–54.0 °C 门控已生效；4 °C/54 °C 两点仍需按实际上拉模型复核，避免读数偏差导致误禁。
+TS1 上拉模型：BQ 在 `TEMP_SEL=1` 时内部有工厂修正的 10 kΩ 到约 3.3 V。**V0.82 取消了外部 10 kΩ 到 5 V**，所以只有内部上拉：25 °C（NTC=10 kΩ）节点约 1.65 V、`ts1_raw` ≈4300。`SOC_EST_TS1_PULL_MV/OHM` = `3300/10000`（戴维南）。PB1 高时 D11 会改写 TS1 电平并断开 NTC，**不能测温**。当前 `PROT_TEMP_ENABLE=1`，4.0–54.0 °C 门控已生效；注意 Q4 自偏置 Vgs 只有 −V(TS1)，54 °C 时约 0.79 V，已接近 AO3401A 阈值（典型 −0.9 V），热端读数可能饱和——必须用 40/50/54/60 °C 定点电阻复核 54 °C 门控是否真的会触发（V0.80 组合：仅外部 5000/10000、内外并联 4150/5000，仅作历史参考）。
 
 `OV_TRIP/UV_TRIP` 按读回的 `ADCGAIN`（µV/LSB）和 `ADCOFFSET`（mV）反算：
 `FULL=((V_mV−offset)×1000)/(365+gain)`，取 `FULL>>4` 的低 8 位；OV 全码高 2 位固定 `10`、低 4 位 `1000`，UV 固定 `01`/`0000`。
@@ -210,15 +211,15 @@ TS1 上拉模型：BQ 在 `TEMP_SEL=1` 时内部有 10 kΩ 到约 3.3 V；若板
 | 3 | VSS | `REF_GND` | IC 地；按 TI 要求接分流电阻靠 SRP 的电池负极侧 |
 | 4 | SDA | `BQ_SDA` | 经 RN4 22 Ω → MCU PA10（I2C1_SDA） |
 | 5 | SCL | `BQ_SCL` | 经 RN4 22 Ω → MCU PA9（I2C1_SCL） |
-| 6 | TS1 | `TSEXT_H` | 外部 NTC（CN3）+ R8/R9 10 Ω + C13 10 nF；同时是 SHIP→NORMAL 的 boot 检测脚；Q4 可把它拉低。**V0.80 原理图没有 TS1 外部上拉**，boot 必须另加上拉（见 §4 末） |
+| 6 | TS1 | `TSEXT_H` | 外部 NTC（CN3）+ R8/R9 10 Ω + C13 10 nF；同时是 SHIP→NORMAL 的 boot 检测脚。**V0.82**：Q4 AO3401A P-MOS 高边开关（源极 = TS1，栅极 = PB1，漏极 → R8 → NTC）+ D11 B5819WS（阳极 PB1，阴极 TS1）；PB1 高 → TS1 被抬到 >1 V（boot）且 NTC 断开，PB1 低 → Q4 导通，仅靠内部 10 kΩ + NTC 测温，**无需外部上拉**（见 §4 末） |
 | 7 | CAP1 | — | 内部 3.3 V LDO 电容到 VSS（BMS 块去耦网络，具体电容见原理图） |
 | 8 | REGOUT | — | 外部 LDO 输出（003 变体 3.3 V，boot 后才有输出）；可作为 I2C 上拉电源（不建议在 SHIP 时依赖它） |
 | 9 | REGSRC | `VBAT_12V`（应为） | 外部 LDO 输入；**V0.80 原理图只接了 C4 1 µF，未接 VBAT_12V**，必须飞线到 VBAT_12V（BAT/pin 10 节点），否则 REGOUT 不输出、CHG/DSG 栅极驱动无电源 |
 | 10 | BAT | `VBAT_12V` | 电池组最高端 |
 | 11 | NC | — | 未连接 |
-| 12 | VC5 | `BQ_VC5`（飞线） | **3S 第 3 节正端**：R29 100 Ω / C6 100 nF 已从 VC3 移到 VC5，接 `BTT_3P_12V` |
-| 13 | VC4 | 飞线 | 与 VC3/VC2 一起短接到 `BTT_2P_8V` |
-| 14 | VC3 | 飞线 | 与 VC2/VC4 一起短接到 `BTT_2P_8V`；R29/C6 已移除，不再接第 3 节 |
+| 12 | VC5 | `BQ_VC5`（V0.80 飞线，V0.82 已固化） | **3S 第 3 节正端**：R29 100 Ω / C6 100 nF 接 `BTT_3P_12V` |
+| 13 | VC4 | 与 VC2/VC3 短接（V0.80 飞线，V0.82 已固化） | 一起短接到 `BTT_2P_8V` |
+| 14 | VC3 | 与 VC2/VC4 短接（V0.80 飞线，V0.82 已固化） | 一起短接到 `BTT_2P_8V`；不再接第 3 节 |
 | 15 | VC2 | `BQ_VC2` | R30 100 Ω / C7 100 nF → `BTT_2P_8V`；3S 时与 VC3/VC4 短接 |
 | 16 | VC1 | `BQ_VC1` | R31 100 Ω / C8 100 nF → `BTT_1P_4V` |
 | 17 | VC0 | `BQ_VC0` | R32 100 Ω / C9 100 nF → `BTT_0P_0V`（第 1 节负端） |
@@ -228,11 +229,13 @@ TS1 上拉模型：BQ 在 `TEMP_SEL=1` 时内部有 10 kΩ 到约 3.3 V；若板
 
 BQ 在 **POR 后总是进入 SHIP 模式**；退出 SHIP 需要 TS1 出现**上升沿**并越过 VBOOT（>1.0 V 才保证，
 0.3–1.0 V 不确定，<0.3 V 不 boot）。BQ 内部 10 kΩ TS1 上拉只在 NORMAL/TEMP_SEL=1 测温时有效，
-**SHIP 下不工作**；V0.80 板上 Q4 只把 TS1 拉低，release 后 TS1 仍被 NTC 拉到 0 V，因此必须在 TS1
-外部提供上拉（例如 10 kΩ 到 SUP_3V3D 或 VC1，或可切换的高边偏置）才能 boot。推荐时序：
-PB1 高（Q4 拉低 TS1）→ PB1 低（释放，TS1 靠外部上拉升高）→ 等 ≥10 ms（tBOOTREADY）再访问 I2C；
-首次电芯电压数据约需 250 ms。boot 完成后 PB1 必须保持低，否则 Q4 会把 NTC 短路、温度测量失效。
-REGSRC 必须接 VBAT_12V（V0.80 漏接），否则 REGOUT 与 CHG/DSG 栅极驱动都没有电源。
+**SHIP 下不工作**。**V0.82**：PB1 高 → D11 把 TS1 抬到约 3.0–3.3 V（这就是 boot 上升沿），同时 Q4
+栅极被拉高、源极为 TS1 → Vgs ≥ 0 → Q4 关断，NTC 无电流；PB1 低 → D11 反偏，Q4 自偏置导通，
+TS1 由内部 10 kΩ + NTC 分压测温。推荐时序：PB1 低（确定电平）→ BQ NACK 时 PB1 高
+（`BQ_BOOT_PULSE_MS`=10 ms；手册只保证 >2 ms 才 boot）→ 等 ≥20 ms（≥tBOOTREADY 10 ms）再访问 I2C；
+首次电芯电压数据约需 250 ms，温度寄存器 2 s 一轮。boot 完成后 PB1 必须保持低，否则无法测温。
+**不变量：PB1 高时禁止 ADC/TEMP 测量**（TS1≈3.3 V 会换算成约 −19 °C，触发 4 °C 低温禁充禁放）。
+REGSRC 必须接 VBAT_12V（V0.80 漏接，V0.82 已改），否则 REGOUT 与 CHG/DSG 栅极驱动都没有电源。
 
 ## 5. 电源域与上电默认
 
@@ -247,7 +250,7 @@ REGSRC 必须接 VBAT_12V（V0.80 漏接），否则 REGOUT 与 CHG/DSG 栅极�
 
 - PA1 = 低 → OSC1 12 MHz 工作，PACK_SC 前置使能。
 - PB0 = 低 → **5 V 关**；CAN 收发器、RGB 灯、蜂鸣器、UART 连接器 +5 V 都不可用。
-- PB1 = 低 → Q4 关，TS1 由上拉/NTC 决定，BQ 可自动从 SHIP boot。
+- PB1 = 低 → 测温态（V0.82：Q4 导通，TS1 由内部 10 kΩ + NTC 分压）；BQ 在 SHIP 时内部偏置不工作，TS1≈0 V，必须靠固件 PB1 高脉冲 boot。
 - PB3/PB4 = 低 → LED1/LED2 灭（高有效）。
 - COMP2 未启动；DAC1 未启动；TIM1 未启动；TIM2 已初始化但未启动；I2C/CAN/USART 外设已初始化；
   PB5 为 `GPIO_Input`，外部上拉已确认存在；EXTI5/NVIC 由轻量 LP boot 的 `Button_WakeInit()` 配置。
@@ -255,9 +258,9 @@ REGSRC 必须接 VBAT_12V（V0.80 漏接），否则 REGOUT 与 CHG/DSG 栅极�
 `App_Init()` 之后（NORM）：
 
 - 时钟 HSI16 → HSE bypass + PLL 80 MHz（失败重试 3 次 → `FAULT_CLK` 降级）；TIM2 覆写为 250 Hz 并启动。
-- PB0 = 高（5 V 开，20 ms 软启动余量）；PB1 先 2 ms 高脉冲（强制 BQ 退出 SHIP）后保持低。
+- PB0 = 高（5 V 开，20 ms 软启动余量）；PB1 先 10 ms 高脉冲（V0.82：D11 抬高 TS1，强制 BQ 退出 SHIP）后保持低（测温态）。
 - BQ 走 I2C1（95 kHz、CRC、DMA）配置；COMP2 启动；TIM1 由蜂鸣器模块按需启停；PB3/PB4 由灯效驱动。
-- 轻量 LP boot 中：PA1 = 高、PB0 = 低、HSE/PLL 关，最后进 STOP1（SYSCLK 停止，退出时钟 `STOPWUCK=1`=HSI16），TIM2/I2C/USART/DMA 不运行；RTC 常开只作 epoch，IWDG/LSI 负责周期复位，PB5 EXTI5 是唯一生产唤醒中断（PA8 只按电平检查）。真实唤醒写 WAKE 令牌并软件复位到完整 `App_Init()`。
+- 轻量 LP boot 中：PA1 = 高、PB0 = 低、PB1 在嗅探/监测期间保持低（测温态）、HSE/PLL 关，最后 **PB1 拉高**再进 STOP1（V0.82：Q4 关断切断 NTC 偏置；SYSCLK 停止，退出时钟 `STOPWUCK=1`=HSI16），TIM2/I2C/USART/DMA 不运行；RTC 常开只作 epoch，IWDG/LSI 负责周期复位，PB5 EXTI5 是唯一生产唤醒中断（PA8 只按电平检查）。真实唤醒写 WAKE 令牌并软件复位到完整 `App_Init()`。
 
 硬件复位期间（`MX_GPIO_Init` 之前）：PA1 为高阻，R16 4k7 把 `HSE_DIS` 拉高、Q5 关；但
 `SystemClock_Config()` 现在只启动 HSI16，HSE 的使能由 App 在 PA1 已驱动为低之后执行，因此
@@ -267,7 +270,7 @@ OSC1 的 tri-state 默认电平不再影响能否开机。上板仍应确认 PA0
 
 1. 上电观察：PB4 灯亮（NORM）、USART1 115200 收到 `[BOOT]` 日志；示波器测 PA0 12 MHz。
 2. 读 BQ：I2C 95 kHz、tHIGH≥4.0 µs；外部上拉已确认存在；若边沿/速率不足再检查 4.7–10 kΩ 上拉。
-   若 BQ 不响应，PB1 高→低 boot 脉冲（固件已自动执行一次）后等 ≥10 ms。
+   若 BQ 不响应，固件自动发 10 ms PB1 高脉冲（D11 抬高 TS1）后等 ≥20 ms。
 3. COMP2 已在 `App_Init()` 启动；用已知充/放电方向核对高/低与 BQ CC 符号。
 4. 蜂鸣器/WS2812 由 App 驱动，需要时按状态/自检结果验证（WS2812 注意 5 V VIH 风险）。
 
@@ -285,9 +288,10 @@ OSC1 的 tri-state 默认电平不再影响能否开机。上板仍应确认 PA0
    在运行中翻转。硬件复位期间 PA1 高阻、R16 4k7 上拉使 HSE_DIS 为高；`SystemClock_Config()` 在
    `MX_GPIO_Init()` 之前运行，HSE bypass 能否起振取决于 OSC1 的 tri-state 默认电平——上电前必须确认。
 5. **BQ boot**：POR 后必在 SHIP；TS1 需要**上升沿**越过 VBOOT（>1.0 V 保证，0.3–1.0 V 不确定）。
-   BQ 内部 10 kΩ TS1 上拉在 SHIP 下不工作，V0.80 板必须外加 TS1 上拉（10 kΩ 到 SUP_3V3D/VC1 或可切换
-   高边偏置）；用 PB1 高（拉低）→ 低（释放）产生上升沿。boot 后等 ≥10 ms，首次电芯数据约 250 ms；
-   boot 完成后 PB1 保持低，否则 NTC 被短路。
+   BQ 内部 10 kΩ TS1 上拉在 SHIP 下不工作。**V0.82** 用 PB1 高经 D11 把 TS1 抬到约 3.0–3.3 V 产生
+   上升沿（`BQ_BOOT_PULSE_MS`=10 ms；手册只保证 >2 ms 才 boot），boot 后等 ≥20 ms、首次电芯数据
+   约 250 ms、温度 2 s 一轮；boot 完成后 PB1 保持低，否则 Q4 关断、无法测温。TS1 绝对最大 3.6 V，
+   PB1 是 3.3 V 逻辑，不能改成 5 V 驱动。
 6. **EXTI 分工**：PA8（BQ ALERT）是**事件模式**（上升沿），不产生中断、没有挂起位，**不能唤醒 WFI/STOP1**，只在每次轻量 LP boot 按电平检查；PB5（WAKE）是**下降沿中断**，由 `Button_WakeInit()` 在轻量 LP boot 配置 EXTI5/NVIC。EXTI9_5 的 `EXTI9_5_IRQHandler` 只派发 PB5；`HAL_GPIO_EXTI_Callback` 的唯一 owner 是 `App/bsp/button.c`，只置标志。不要把 PA8 改回中断模式（会引入未消费的中断/挂起位）。
 7. **USART2 与 RGB 灯**：用户已确认 U20 为 WS2812 类。`ws2812_uart.c` 在运行时 deinit/reinit USART2：
    USART2SEL=PCLK1、BaudRate=3809523、UE=0 时写 BRR=21（3.8095 MBd）、TXINV、推挽；冷启动 NORM 和

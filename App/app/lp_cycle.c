@@ -565,6 +565,10 @@ static void LpCycle_EnterStop(uint32_t target_ms)
     SET_BIT(RCC->CFGR, RCC_CFGR_STOPWUCK);
     MODIFY_REG(PWR->CR1, PWR_CR1_LPMS, PWR_CR1_LPMS_STOP1);
     SET_BIT(SCB->SCR, SCB_SCR_SLEEPDEEP_Msk);
+    /* V0.82：STOP1 期间 BQ_BOOT 拉高，Q4 关断、NTC 支路断开以切断偏置电流。
+     * 必须在 __DSB() 之前写，posted 存储才会在进入睡眠前落地；此点之后没有
+     * 早退分支，任何唤醒都会 ForceFullWake→复位，MX_GPIO_Init 把 PB1 拉回低。 */
+    BQ_SetBootPin(1u);
     __DSB();
     __WFI();
 
@@ -574,6 +578,9 @@ static void LpCycle_EnterStop(uint32_t target_ms)
     SystemCoreClock = 16000000u;
     (void)HAL_InitTick(TICK_INT_PRIORITY);
     Watchdog_Feed();
+    /* 兜底：当前所有唤醒路径随后都会 ForceFullWake→复位，这里提前恢复
+     * 测温态，避免以后新增非复位唤醒时把 PB1 高带进 BQ 测量。 */
+    BQ_SetBootPin(0u);
 
 #if (LP_SMBA_WAKE_TEST != 0u)
     if (s_smba_test_active != 0u)
@@ -800,6 +807,9 @@ void LpCycle_Run(lp_boot_t boot)
     HAL_GPIO_WritePin(IND_ROHT_GPIO_Port, IND_ROHT_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(IND_NORM_GPIO_Port, IND_NORM_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(HSE_DIS_GPIO_Port, HSE_DIS_Pin, GPIO_PIN_SET);
+    /* V0.82：BQ_BOOT 必须低，TS1 才由内部 10 kΩ 上拉 + NTC 组成测温分压；
+     * 复位后 MX_GPIO_Init 已拉低，这里显式重申（嗅探/30 min 监测都依赖它）。 */
+    BQ_SetBootPin(0u);
     (void)HAL_COMP_Stop(&hcomp2);
     LpCycle_StopUnusedPeripherals();
     Button_WakeInit();

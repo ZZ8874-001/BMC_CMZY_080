@@ -67,6 +67,10 @@
 #define BQ_RETRY_BACKOFF_MS     20u
 #define BQ_FAIL_BACKOFF_MS      2000u
 #define BQ_CFG_RETRY_LIMIT      3u
+/* SHIP→NORMAL 的 TS1 boot 门限施加时间：数据手册只保证 >2000 µs 才 boot
+ * （<10 µs 不 boot），原 2 ms 正好卡在边界；取 10 ms（= tBOOTREADY）留余量。
+ * 首个 BQ_Poll() 在 App_Init 完成后才运行，实际高电平可能更长（无害）。 */
+#define BQ_BOOT_PULSE_MS        10u
 
 /* VC1/VC2 控制合理性与日志可信门限。
  * PACK_* 只用于判断真实 BAT 是否可写入黑匣子/StateStore，不再参与控制。 */
@@ -1920,6 +1924,9 @@ static int Bq_EnableAdcVerified(void)
         return -1;
     }
 
+    /* 不变量：开 ADC/TEMP 前 PB1 必须低（Q4 导通，TS1 内部 10 kΩ + NTC 分压）。
+     * PB1 高时 TS1≈3.3 V 会被当成约 -19°C，触发 4°C 低温禁充禁放。 */
+    BQ_SetBootPin(0u);
     if ((Bq_BlockingWrite(BQ_REG_SYS_CTRL1, BQ_SYS_CTRL1_VALUE) != 0) ||
         (Bq_BlockingRead1(BQ_REG_SYS_CTRL1, &rb1) != 0))
     {
@@ -2385,6 +2392,12 @@ static void Bq_HandleRxDone(void)
 }
 
 /* ---------------- 公共 API ---------------- */
+void BQ_SetBootPin(uint8_t high)
+{
+    HAL_GPIO_WritePin(BQ_BOOT_GPIO_Port, BQ_BOOT_Pin,
+                      (high != 0u) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
+
 void BQ_Init(void)
 {
     s_bq.state = BQ_ST_RESET;
@@ -2558,24 +2571,28 @@ void BQ_Init(void)
     s_bq.sysstat_job.reg = 0u;
     s_bq.sysstat_job.data = 0u;
 
+    /* V0.82：先把 BOOT 拉到低，保证下面 NACK 时的高脉冲一定是一个确定的
+     * 低→高沿（复位前 TS1 可能仍被 D11 抬着）；Bq_HwInit() 的时间足够 TS1 回落。 */
+    BQ_SetBootPin(0u);
     Bq_HwInit();
 
-    /* BQ 不一定随 MCU 复位：若它已 ACK（NORMAL/已上电），跳过 PB1 TS1 脉冲，
+    /* BQ 不一定随 MCU 复位：若它已 ACK（NORMAL/已上电），跳过 PB1 脉冲，
      * 直接进入配置；配置序列会强制 ADC off→on 并回读验证。SHIP/无应答时
-     * 才用 PB1 高脉冲 ≥2 ms 唤醒，boot 后必须回低（否则短路 NTC）。 */
+     * 才用 PB1 高脉冲（BQ_BOOT_PULSE_MS）经 D11 把 TS1 抬过 VBOOT 触发
+     * boot；之后必须回低，Q4 才导通、内部 10 kΩ + NTC 才能测温。 */
     {
         uint8_t probe = 0u;
 
         if (Bq_BlockingRead1(BQ_REG_SYS_CTRL1, &probe) == 0)
         {
-            /* BQ 已运行：确保 BOOT 回低（Q4 会短接 NTC）。 */
-            HAL_GPIO_WritePin(BQ_BOOT_GPIO_Port, BQ_BOOT_Pin, GPIO_PIN_RESET);
+            /* BQ 已运行：保持 BOOT 低（测温态）。 */
+            BQ_SetBootPin(0u);
             s_bq.state = BQ_ST_BOOT_WAIT;
             s_bq.state_enter_ms = HAL_GetTick();
         }
         else
         {
-            HAL_GPIO_WritePin(BQ_BOOT_GPIO_Port, BQ_BOOT_Pin, GPIO_PIN_SET);
+            BQ_SetBootPin(1u);
             s_bq.state = BQ_ST_BOOT_PULSE;
             s_bq.state_enter_ms = HAL_GetTick();
         }
@@ -2781,9 +2798,11 @@ void BQ_Poll(void)
     switch (s_bq.state)
     {
     case BQ_ST_BOOT_PULSE:
-        if ((s_bq.now_ms - s_bq.state_enter_ms) >= 2u)
+        /* V0.82：高电平经 D11 把 TS1 抬过 VBOOT；手册只保证 >2 ms 才 boot，
+         * 取 BQ_BOOT_PULSE_MS=10 ms。随后必须回低才能靠 NTC 测温。 */
+        if ((s_bq.now_ms - s_bq.state_enter_ms) >= BQ_BOOT_PULSE_MS)
         {
-            HAL_GPIO_WritePin(BQ_BOOT_GPIO_Port, BQ_BOOT_Pin, GPIO_PIN_RESET);
+            BQ_SetBootPin(0u);
             s_bq.state = BQ_ST_BOOT_WAIT;
             s_bq.state_enter_ms = s_bq.now_ms;
         }
@@ -3505,6 +3524,8 @@ int BQ_LpMonitorStart(uint8_t fet_mask)
     {
         return -1;
     }
+    /* 不变量：本次 30 min 监测要读 TS1，PB1 必须低（Q4 导通 + NTC 分压）。 */
+    BQ_SetBootPin(0u);
     if (Bq_BlockingWrite(BQ_REG_SYS_CTRL1, BQ_SYS_CTRL1_VALUE) != 0)
     {
         return -1;
@@ -3752,6 +3773,9 @@ int BQ_LpBootPrepare(bq_lp_status_t *out)
     {
         return -1;
     }
+    /* 轻量 boot 第一个 BQ 调用：显式声明 PB1 低（测温/嗅探态）。复位后
+     * MX_GPIO_Init 已拉低，这里是防御，防止以后 LP 流程改动把高电平带进来。 */
+    BQ_SetBootPin(0u);
     /* LP 轻量 boot 一开始就强制均衡关闭；调试器/旧固件留下的掩码不能存活。 */
     if (Bq_BalanceOffVerified() != 0)
     {
@@ -4055,6 +4079,8 @@ int BQ_WriteProtectionRaw(const uint8_t protect[3], uint8_t ov_trip,
     return 0;
 }
 
+/* 调试/诊断用（当前无调用者）。选外部 NTC（die_temp=0）时调用方必须先保证
+ * PB1 低，否则 TS1 被 D11 抬到约 3.3 V，读数无效。 */
 int BQ_SetTempSource(uint8_t die_temp)
 {
     uint8_t ctrl1 = 0u;

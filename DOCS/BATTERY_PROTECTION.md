@@ -93,7 +93,7 @@ BQ 的 OV/UV 依赖 ADC：NORM 配置、受控 ADC 重启期间以及 reset-base
 
 ## 4. 温度、供电和数据失效
 
-温度来自 BQ TS1 的外接 NTC 经 `SocEst` 换算。当前包温度门控窗口为 **4.0–54.0 °C**，充电和放电都收紧；约 2 s 越界确认，恢复边界为 6.0–52.0 °C（2 °C 回差）。初始化时 `temp_invalid=1`；运行期由有效转为无效约 2 s 后同时禁充/禁放，恢复需连续有效约 2 s。**`PROT_TEMP_ENABLE=1`，`Protection_TempAllowMask()` 据此收紧 FET 允许掩码；`temp_invalid` 也会置 `FAULT_BIT_TEMP`，自检将 TEMP 当作真实故障。**TS1 有效上拉模型仍建议用 4 °C/54 °C 两点复核，避免读数偏差导致误禁。`App/app/protection.h`、`App/app/protection.c`、`App/app/self_test.c`、`App/detect/soc_est.c`。
+温度来自 BQ TS1 的外接 NTC 经 `SocEst` 换算。当前包温度门控窗口为 **4.0–54.0 °C**，充电和放电都收紧；约 2 s 越界确认，恢复边界为 6.0–52.0 °C（2 °C 回差）。初始化时 `temp_invalid=1`；运行期由有效转为无效约 2 s 后同时禁充/禁放，恢复需连续有效约 2 s。**`PROT_TEMP_ENABLE=1`，`Protection_TempAllowMask()` 据此收紧 FET 允许掩码；`temp_invalid` 也会置 `FAULT_BIT_TEMP`，自检将 TEMP 当作真实故障。****V0.82**：TS1 只剩 BQ 内部 10 kΩ 到 3.3 V，`SOC_EST_TS1_PULL_MV=3300`；PB1 高（boot 脉冲/STOP1）会断开 NTC，任何测温前必须为低。Q4 自偏置 Vgs≈−V(TS1)，54 °C 时仅约 0.79 V、接近 AO3401A 阈值，**必须用 40/50/54/60 °C 定点电阻确认热端不饱和、54 °C 门控确实触发**，并用 4 °C 点复核冷端。`App/app/protection.h`、`App/app/protection.c`、`App/app/self_test.c`、`App/detect/soc_est.c`。
 
 MCU 的 PVD 配置为 3.3 V 电源轨约 **2.8 V** 检测，IRQ 设置 `FAULT_BIT_POWER`（sticky），与电池三节 UV 是不同保护；80 MHz HSE/PLL 时钟失败进入降级路径，只留故障灯。`FAULT_BIT_BQ_STALE`（无新完整数据约 2 s）本身不在状态机 critical 掩码中，但会让正常策略/BQ 就绪条件失败并拒绝 FET；真正 critical 包括 BQ_COMM/XREADY/OV/UV/SCD/OCD/ADC_STUCK/PROTECTION/POWER/CLK。`App/app/faults.c:13-16,122-132`、`App/app/state_machine.c:14-20`、`App/app/charge_policy.c:50-77`、`App/board.h:36-40`。
 
